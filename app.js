@@ -41,41 +41,129 @@ import { initSurprise } from "./pages/surprise.js";
 const gsap = window.gsap;
 
 const SCREEN_IDS = ["home", "letters", "gallery", "why", "sad", "music", "surprise"];
+const CONTENT_LOAD_TIMEOUT_MS = 12000; // don't wait forever on a slow/old connection
 const initializedScreens = new Set();
 let appData = null;
 let currentScreen = null;
 
 // ---------------------------------------------------------------------------
 // Boot
+// -----------------------------------------------------------------------------
+// Every stage below is individually guarded with try/catch. The goal is that
+// ONE failing piece (a slow Firestore read, a missing CDN script, a bug in a
+// single screen) never leaves the whole app stuck on a blank/loading screen —
+// it degrades that one piece and keeps going, and if something truly fatal
+// happens we show a visible retry message instead of an endless loader.
 // ---------------------------------------------------------------------------
 async function boot() {
-  telegram.init();
+  try {
+    telegram.init();
+  } catch (err) {
+    console.error("[app] Telegram init failed:", err);
+  }
 
-  const canvas = document.getElementById("starfield-canvas");
-  initStarfield(canvas);
-  initPetals(document.getElementById("petal-field"), { count: 12 });
+  try {
+    const canvas = document.getElementById("starfield-canvas");
+    initStarfield(canvas);
+    initPetals(document.getElementById("petal-field"), { count: 12 });
+    document.getElementById("bg-flower-peony").innerHTML = peonyBloomSVG();
+    document.getElementById("bg-flower-lily").innerHTML = lilyBloomSVG();
+    document.getElementById("loader-seal").innerHTML = constellationSealSVG({ id: "loader-seal-svg" });
+  } catch (err) {
+    console.error("[app] Background decoration failed (non-fatal):", err);
+  }
 
-  document.getElementById("bg-flower-peony").innerHTML = peonyBloomSVG();
-  document.getElementById("bg-flower-lily").innerHTML = lilyBloomSVG();
+  try {
+    appData = await withTimeout(loadAllContent(), CONTENT_LOAD_TIMEOUT_MS);
+  } catch (err) {
+    console.error("[app] Failed to load content from Firebase — continuing with empty data:", err);
+    appData = emptyAppData();
+  }
 
-  document.getElementById("loader-seal").innerHTML = constellationSealSVG({ id: "loader-seal-svg" });
+  hideLoader();
 
-  appData = await loadAllContent();
+  try {
+    initIntro({
+      gsap: gsap,
+      telegram: telegram,
+      onOpenGift: function () {
+        enterHome();
+      },
+    });
+  } catch (err) {
+    console.error("[app] Intro animation failed — skipping straight to Home:", err);
+    enterHome();
+  }
 
+  setupRouter();
+}
+
+/** Rejects if `promise` hasn't settled within `ms` — keeps a slow/stuck network from hanging the loader forever. */
+function withTimeout(promise, ms) {
+  return new Promise(function (resolve, reject) {
+    const timer = setTimeout(function () {
+      reject(new Error("Timed out after " + ms + "ms"));
+    }, ms);
+    promise.then(
+      function (value) {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      function (err) {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
+/** Fallback content shape so every page module still has arrays/objects to read, never undefined. */
+function emptyAppData() {
+  return {
+    letters: [],
+    quote: null,
+    photosOur: [],
+    photosFavorites: [],
+    photosMine: [],
+    reasons: [],
+    supportMessages: [],
+    settings: {},
+    musicTracks: [],
+  };
+}
+
+function hideLoader() {
   const loader = document.getElementById("loader");
+  if (!loader) return;
+  if (!gsap) {
+    loader.classList.add("is-hidden");
+    return;
+  }
   gsap.to(loader, {
     opacity: 0,
     duration: 0.6,
-    onComplete: () => loader.classList.add("is-hidden"),
+    onComplete: function () {
+      loader.classList.add("is-hidden");
+    },
   });
+}
 
-  initIntro({
-    gsap,
-    telegram,
-    onOpenGift: () => enterHome(),
-  });
-
-  setupRouter();
+/** Last-resort UI shown only if boot() itself throws — a message instead of an endless blank loader. */
+function showFatalError() {
+  const loader = document.getElementById("loader");
+  if (!loader) return;
+  loader.classList.remove("is-hidden");
+  loader.innerHTML =
+    '<div class="loader__error">' +
+    "<p>Не получилось загрузить страницу. Проверь интернет-соединение и обнови страницу.</p>" +
+    '<button class="btn btn--primary" id="loader-retry" type="button">Обновить страницу</button>' +
+    "</div>";
+  const retryBtn = document.getElementById("loader-retry");
+  if (retryBtn) {
+    retryBtn.addEventListener("click", function () {
+      window.location.reload();
+    });
+  }
 }
 
 async function loadAllContent() {
@@ -141,7 +229,7 @@ function navigate(screenName, { isEntry = false } = {}) {
 
   updateBottomNav(screenName);
 
-  if (!isEntry) {
+  if (!isEntry && gsap) {
     gsap.fromTo(
       targetEl.querySelector(".screen__inner"),
       { opacity: 0, y: 12 },
@@ -160,28 +248,34 @@ function updateBottomNav(screenName) {
 
 function initializePage(screenName) {
   const ctx = { data: appData, gsap, telegram, navigate };
-  switch (screenName) {
-    case "home":
-      initHome(ctx);
-      break;
-    case "letters":
-      initLetters(ctx);
-      break;
-    case "gallery":
-      initGallery(ctx);
-      break;
-    case "why":
-      initWhyYou(ctx);
-      break;
-    case "sad":
-      initSad(ctx);
-      break;
-    case "music":
-      initMusic(ctx);
-      break;
-    case "surprise":
-      initSurprise(ctx);
-      break;
+  try {
+    switch (screenName) {
+      case "home":
+        initHome(ctx);
+        break;
+      case "letters":
+        initLetters(ctx);
+        break;
+      case "gallery":
+        initGallery(ctx);
+        break;
+      case "why":
+        initWhyYou(ctx);
+        break;
+      case "sad":
+        initSad(ctx);
+        break;
+      case "music":
+        initMusic(ctx);
+        break;
+      case "surprise":
+        initSurprise(ctx);
+        break;
+    }
+  } catch (err) {
+    // A single screen's script failing must never block the screen itself
+    // from becoming visible — the nav/back button always still work.
+    console.error('[app] Failed to initialize screen "' + screenName + '":', err);
   }
 }
 
@@ -190,17 +284,24 @@ function initializePage(screenName) {
 // corners that stay clear of the topbar, so they read as a found-it easter
 // egg rather than a UI element.
 function decoratePage(screenName) {
-  if (screenName === "home") {
-    addMlpNod(document.getElementById("screen-home"), "top-left", "fluttershy");
-    addMlpNod(document.getElementById("screen-home"), "top-right", "rarity");
-  }
-  if (screenName === "why") {
-    addMlpNod(document.getElementById("screen-why"), "top-right");
-  }
-  if (screenName === "surprise") {
-    addMlpNod(document.getElementById("screen-surprise"), "bottom-left", "fluttershy");
-    addMlpNod(document.getElementById("screen-surprise"), "bottom-right", "rarity");
+  try {
+    if (screenName === "home") {
+      addMlpNod(document.getElementById("screen-home"), "top-left", "fluttershy");
+      addMlpNod(document.getElementById("screen-home"), "top-right", "rarity");
+    }
+    if (screenName === "why") {
+      addMlpNod(document.getElementById("screen-why"), "top-right");
+    }
+    if (screenName === "surprise") {
+      addMlpNod(document.getElementById("screen-surprise"), "bottom-left", "fluttershy");
+      addMlpNod(document.getElementById("screen-surprise"), "bottom-right", "rarity");
+    }
+  } catch (err) {
+    console.error('[app] decoratePage failed for "' + screenName + '":', err);
   }
 }
 
-boot();
+boot().catch(function (err) {
+  console.error("[app] Fatal boot error:", err);
+  showFatalError();
+});
