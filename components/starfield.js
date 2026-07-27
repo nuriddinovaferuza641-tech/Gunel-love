@@ -12,7 +12,10 @@ export function initStarfield(canvas) {
   let stars = [];
   let width = 0;
   let height = 0;
-  let dpr = Math.min(window.devicePixelRatio || 1, 2);
+  // Capping at 1.5x (instead of the device's true DPR, often 2x-3x on
+  // Retina screens) meaningfully cuts canvas fill-rate cost on weak/old
+  // GPUs, at a barely-noticeable softness cost for a field of small dots.
+  let dpr = Math.min(window.devicePixelRatio || 1, 1.5);
   let rafId = null;
   let running = true;
 
@@ -38,7 +41,8 @@ export function initStarfield(canvas) {
 
   function seedStars() {
     const area = width * height;
-    const count = Math.min(180, Math.max(60, Math.floor(area / 9000)));
+    // Lower ceiling (110 instead of 180) — fewer draw calls per frame.
+    const count = Math.min(110, Math.max(50, Math.floor(area / 11000)));
     stars = Array.from({ length: count }, () => ({
       x: Math.random() * width,
       y: Math.random() * height,
