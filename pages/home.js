@@ -13,7 +13,7 @@ import { addFlowerCorner } from "../components/decorations.js";
 
 /** May 16 nearest to "now", so the counter never shows a negative duration. */
 function resolveStartDate(settings) {
-  if (settings?.relationshipStartDate) {
+  if (settings && settings.relationshipStartDate) {
     const parsed = new Date(settings.relationshipStartDate);
     if (!isNaN(parsed)) return parsed;
   }
@@ -31,8 +31,9 @@ export function initHome({ data, gsap, telegram, navigate }) {
 
   addFlowerCorner(heroCard, "top-right");
 
-  if (data.settings?.heroPhotoUrl) {
-    heroImg.src = data.settings.heroPhotoUrl;
+  const heroPhotoUrl = data.settings && data.settings.heroPhotoUrl;
+  if (heroPhotoUrl) {
+    heroImg.src = heroPhotoUrl;
     heroImg.style.display = "block";
     heroImg.addEventListener("error", () => {
       heroImg.style.display = "none";
@@ -41,9 +42,9 @@ export function initHome({ data, gsap, telegram, navigate }) {
   } else {
     heroCard.classList.add("hero--empty");
   }
-  heroNames.textContent = data.settings?.heroCaption || "Мы";
+  heroNames.textContent = (data.settings && data.settings.heroCaption) || "Мы";
 
-  if (data.quote?.text) {
+  if (data.quote && data.quote.text) {
     quoteText.textContent = data.quote.text;
   } else {
     quoteText.textContent = "Добавь цитату в коллекцию quotes в Firestore.";

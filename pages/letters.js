@@ -19,7 +19,7 @@ function typewrite(el, text, { speed = 26, onDone } = {}) {
     if (i >= text.length) {
       clearInterval(typewriterTimer);
       el.classList.add("is-done");
-      onDone?.();
+      if (onDone) onDone();
     }
   }, speed);
 }

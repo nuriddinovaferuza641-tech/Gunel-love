@@ -29,13 +29,14 @@ export function initSurprise({ data, gsap, telegram }) {
   let lastShakeCheck = { x: null, y: null, z: null };
 
   const finalMessage =
-    data.settings?.birthdayMessage ||
+    (data.settings && data.settings.birthdayMessage) ||
     "Добавь финальное поздравление в поле \"birthdayMessage\" документа settings/main в Firestore.";
 
   // ---------------------------------------------------------------------
   // Background music (optional — only if settings.surpriseMusicFile is set)
   // ---------------------------------------------------------------------
-  const surpriseAudio = data.settings?.surpriseMusicUrl ? new Audio(data.settings.surpriseMusicUrl) : null;
+  const surpriseMusicUrl = data.settings && data.settings.surpriseMusicUrl;
+  const surpriseAudio = surpriseMusicUrl ? new Audio(surpriseMusicUrl) : null;
   if (surpriseAudio) {
     surpriseAudio.loop = true;
     surpriseAudio.preload = "auto";

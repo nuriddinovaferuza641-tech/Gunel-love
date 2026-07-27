@@ -22,7 +22,7 @@ export function initSad({ data, gsap, telegram }) {
     );
 
     const message = pickRandom(messages);
-    const text = message?.text || "Добавь сообщения поддержки в коллекцию \"supportMessages\".";
+    const text = (message && message.text) || "Добавь сообщения поддержки в коллекцию \"supportMessages\".";
 
     gsap.to(messageBox, {
       opacity: 0,
